@@ -111,7 +111,7 @@
                     <span class="text-2xl">🔑</span>
                     <div class="flex-grow text-left">
                         <h3 class="font-bold text-blue-900 mb-1">AI Features Require API Key</h3>
-                        <p class="text-sm text-blue-700 mb-2">To use AI-powered motivation and exercise explanations, please configure your Google Gemini API key.</p>
+                        <p class="text-sm text-blue-700 mb-2">To use AI-powered motivation and exercise explanations, please configure your Claude API key.</p>
                         <button onclick="openApiKeySettings()" class="text-sm bg-blue-600 hover:bg-blue-700 text-white font-semibold py-1 px-3 rounded transition duration-150">
                             Configure API Key
                         </button>
@@ -244,8 +244,8 @@
     </div>
     
     <!-- Custom Modal for LLM Output -->
-    <div id="gemini-modal-overlay" class="modal-overlay" onclick="closeModal()">
-        <div id="gemini-modal-content" class="modal-content" onclick="event.stopPropagation()">
+    <div id="claude-modal-overlay" class="modal-overlay" onclick="closeModal()">
+        <div id="claude-modal-content" class="modal-content" onclick="event.stopPropagation()">
             <div class="flex justify-between items-start mb-4 border-b pb-2">
                 <h3 id="modal-title" class="text-xl font-bold text-stone-800"></h3>
                 <button onclick="closeModal()" class="text-stone-400 hover:text-stone-600 transition-colors">&times;</button>
@@ -265,10 +265,11 @@
     </div>
 
     <script>
-        // --- Gemini API Configuration ---
-        let apiKey = localStorage.getItem('gemini_api_key') || "";
-        let apiUrl = apiKey ? `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}` : "";
+        // --- Claude API Configuration ---
+        let apiKey = localStorage.getItem('claude_api_key') || "";
+        let apiUrl = "https://api.anthropic.com/v1/messages";
         const MAX_RETRIES = 5;
+        const CLAUDE_MODEL = "claude-3-5-sonnet-20241022";
 
         // --- Data Model ---
         const workoutData = {
@@ -417,15 +418,15 @@
             const inputHtml = `
                 <div class="space-y-4">
                     <p class="text-sm text-stone-600">
-                        To use AI-powered features, you need a free Google Gemini API key.
+                        To use AI-powered features, you need a Claude API key from Anthropic.
                     </p>
                     
                     <div class="bg-blue-50 border border-blue-200 rounded-lg p-3">
                         <p class="text-xs text-blue-800 font-semibold mb-2">How to get an API key:</p>
                         <ol class="text-xs text-blue-700 space-y-1 ml-4 list-decimal">
-                            <li>Visit <a href="https://aistudio.google.com/apikey" target="_blank" class="underline hover:text-blue-900">Google AI Studio</a></li>
-                            <li>Sign in with your Google account</li>
-                            <li>Click "Create API Key"</li>
+                            <li>Visit <a href="https://console.anthropic.com/settings/keys" target="_blank" class="underline hover:text-blue-900">Anthropic Console</a></li>
+                            <li>Sign in with your account (or create one)</li>
+                            <li>Click "Create Key"</li>
                             <li>Copy your new API key</li>
                         </ol>
                     </div>
@@ -435,7 +436,7 @@
                             ${apiKey ? 'Update' : 'Enter'} Your API Key:
                         </label>
                         <input type="password" id="api-key-input" 
-                               placeholder="AIza..." 
+                               placeholder="sk-ant-..." 
                                class="w-full p-2 border border-stone-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-sm font-mono">
                         <p class="text-xs text-stone-500 mt-1">
                             Your API key is stored locally in your browser and never sent to our servers.
@@ -487,8 +488,8 @@
             }
             
             apiKey = newKey;
-            localStorage.setItem('gemini_api_key', apiKey);
-            apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+            localStorage.setItem('claude_api_key', apiKey);
+            apiUrl = "https://api.anthropic.com/v1/messages";
             
             updateApiKeyBanner();
             closeModal();
@@ -503,7 +504,7 @@
             
             apiKey = "";
             apiUrl = "";
-            localStorage.removeItem('gemini_api_key');
+            localStorage.removeItem('claude_api_key');
             
             updateApiKeyBanner();
             closeModal();
@@ -531,7 +532,7 @@
             }
 
             document.getElementById('modal-loading').classList.add('hidden');
-            document.getElementById('gemini-modal-overlay').style.display = 'flex';
+            document.getElementById('claude-modal-overlay').style.display = 'flex';
         }
 
         function showLoading(title) {
@@ -539,11 +540,11 @@
             document.getElementById('modal-body').innerHTML = '';
             document.getElementById('modal-sources').classList.add('hidden');
             document.getElementById('modal-loading').classList.remove('hidden');
-            document.getElementById('gemini-modal-overlay').style.display = 'flex';
+            document.getElementById('claude-modal-overlay').style.display = 'flex';
         }
 
         function closeModal() {
-            document.getElementById('gemini-modal-overlay').style.display = 'none';
+            document.getElementById('claude-modal-overlay').style.display = 'none';
         }
         
         // General error display
@@ -551,12 +552,12 @@
             showModal(title, `<p class="text-red-600 font-semibold mb-2">Error:</p><p>${message}</p>`);
         }
 
-        async function callGemini(payload, maxRetries = MAX_RETRIES) {
+        async function callClaude(systemPrompt, userMessage, maxRetries = MAX_RETRIES) {
             if (isGenerating) return null;
             
             // Check if API key is configured
             if (!apiUrl || !apiKey) {
-                displayError("API Key Required", "Please configure your Google Gemini API key to use AI features.");
+                displayError("API Key Required", "Please configure your Claude API key to use AI features.");
                 return null;
             }
             
@@ -566,8 +567,20 @@
                 for (let attempt = 0; attempt < maxRetries; attempt++) {
                     const response = await fetch(apiUrl, {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(payload)
+                        headers: { 
+                            'Content-Type': 'application/json',
+                            'x-api-key': apiKey,
+                            'anthropic-version': '2023-06-01'
+                        },
+                        body: JSON.stringify({
+                            model: CLAUDE_MODEL,
+                            max_tokens: 1024,
+                            system: systemPrompt,
+                            messages: [{
+                                role: "user",
+                                content: userMessage
+                            }]
+                        })
                     });
 
                     if (response.ok) {
@@ -589,8 +602,8 @@
                     // Provide specific error messages based on status code
                     if (response.status === 400) {
                         throw new Error(`Invalid API key or request format. Please check your API key configuration.`);
-                    } else if (response.status === 403) {
-                        throw new Error(`API key is invalid or doesn't have permission to access this model. Please verify your API key at Google AI Studio.`);
+                    } else if (response.status === 401 || response.status === 403) {
+                        throw new Error(`API key is invalid or doesn't have permission. Please verify your API key at Anthropic Console.`);
                     } else if (response.status === 404) {
                         throw new Error(`The AI model endpoint was not found. The model may have been updated or deprecated.`);
                     } else {
@@ -603,7 +616,7 @@
 
             } catch (error) {
                 isGenerating = false;
-                console.error("Gemini API Error:", error);
+                console.error("Claude API Error:", error);
                 
                 // Show more helpful error message
                 let errorMessage = error.message || "Could not connect to the AI model.";
@@ -632,18 +645,13 @@
 
             showLoading("Finding Your Motivation...");
 
-            const systemPrompt = "You are a highly motivating personal trainer. Write a concise, single-sentence motivational message (max 20 words) tailored to the workout type. Do not use emojies in the output.";
+            const systemPrompt = "You are a highly motivating personal trainer. Write a concise, single-sentence motivational message (max 20 words) tailored to the workout type. Do not use emojis in the output.";
             const userQuery = `Write a motivational quote for a workout focused on: ${data.title} (${data.type} day).`;
 
-            const payload = {
-                contents: [{ parts: [{ text: userQuery }] }],
-                systemInstruction: { parts: [{ text: systemPrompt }] },
-            };
+            const result = await callClaude(systemPrompt, userQuery);
 
-            const result = await callGemini(payload);
-
-            if (result && result.candidates?.[0]?.content?.parts?.[0]?.text) {
-                const motivation = result.candidates[0].content.parts[0].text;
+            if (result && result.content?.[0]?.text) {
+                const motivation = result.content[0].text;
                 showModal("🔥 Your Motivation 🔥", `<p class="text-xl font-bold text-center italic">${motivation}</p>`);
             } else if (result) {
                  displayError("Generation Failed", "Received an empty response from the AI model.");
@@ -696,27 +704,10 @@
             const systemPrompt = "You are an expert fitness coach. Provide a concise, 2-3 paragraph explanation of the requested exercise. Focus on proper form, the primary muscles targeted, and one crucial tip for execution. Use Markdown for clarity.";
             const userQuery = `Provide details on the exercise: ${exercise}.`;
 
-            const payload = {
-                contents: [{ parts: [{ text: userQuery }] }],
-                tools: [{ "google_search": {} }], // Use search grounding
-                systemInstruction: { parts: [{ text: systemPrompt }] },
-            };
+            const result = await callClaude(systemPrompt, userQuery);
 
-            const result = await callGemini(payload);
-
-            if (result && result.candidates?.[0]?.content?.parts?.[0]?.text) {
-                const text = result.candidates[0].content.parts[0].text;
-                let sources = [];
-                const groundingMetadata = result.candidates[0].groundingMetadata;
-                
-                if (groundingMetadata && groundingMetadata.groundingAttributions) {
-                    sources = groundingMetadata.groundingAttributions
-                        .map(attribution => ({
-                            uri: attribution.web?.uri,
-                            title: attribution.web?.title,
-                        }))
-                        .filter(source => source.uri && source.title);
-                }
+            if (result && result.content?.[0]?.text) {
+                const text = result.content[0].text;
 
                 // Convert basic markdown formatting to HTML for display
                 const formattedText = text
@@ -727,7 +718,7 @@
                     .replace(/^/,'<p>')
                     .replace(/$/,'</p>');
 
-                showModal(`Details: ${exercise}`, formattedText, sources);
+                showModal(`Details: ${exercise}`, formattedText);
 
             } else if (result) {
                  displayError("Generation Failed", "Received an empty response from the AI model.");
